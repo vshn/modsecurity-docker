@@ -10,7 +10,7 @@ RUN set -x && \
     rm -rf /var/lib/apt/lists/* && \
     curl --cacert /etc/ssl/certs/ca-certificates.crt -fsSL \
         -o /output/mod_qos-${MOD_QOS_VERSION}.tar.gz \
-        "https://downloads.sourceforge.net/project/mod-qos/mod_qos-${MOD_QOS_VERSION}.tar.gz" && \
+        "https://distfiles.macports.org/mod_qos/mod_qos-${MOD_QOS_VERSION}.tar.gz" && \
     echo "${MOD_QOS_SHA256}  /output/mod_qos-${MOD_QOS_VERSION}.tar.gz" | sha256sum -c - && \
     tar -xzf /output/mod_qos-${MOD_QOS_VERSION}.tar.gz -C /output
 WORKDIR /output/mod_qos-${MOD_QOS_VERSION}/apache2

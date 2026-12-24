@@ -1,4 +1,4 @@
-FROM ghcr.io/coreruleset/modsecurity-crs:4.30.0-apache-202611190211@sha256:5c91b947fb9fa68e26c54b7542dc9255dce8c2c09218e4766d41126ad694862f AS qos-builder
+FROM ghcr.io/coreruleset/modsecurity-crs:4.32.0-apache-202612220412@sha256:99e897a125017937227ff8ecbae4310aa63638a5e2bad36aab060cbb1edb2230 AS qos-builder
 USER root
 ARG MOD_QOS_VERSION=11.79
 ARG MOD_QOS_SHA256=314a60638be42203cd0ed6ed1fe22085c082919545561387db4e7cb35594d755
@@ -16,7 +16,7 @@ RUN set -x && \
 WORKDIR /output/mod_qos-${MOD_QOS_VERSION}/apache2
 RUN /usr/local/apache2/bin/apxs -i -c mod_qos.c -lcrypto -lpcre2-8
 
-FROM ghcr.io/coreruleset/modsecurity-crs:4.30.0-apache-202611190211@sha256:5c91b947fb9fa68e26c54b7542dc9255dce8c2c09218e4766d41126ad694862f AS mmdb-builder
+FROM ghcr.io/coreruleset/modsecurity-crs:4.32.0-apache-202612220412@sha256:99e897a125017937227ff8ecbae4310aa63638a5e2bad36aab060cbb1edb2230 AS mmdb-builder
 USER root
 ARG MOD_MAXMINDDB_VERSION=1.3.0
 ARG MOD_MAXMINDDB_SHA256=877d3a36fa4bbcf807468c00b8cfedd7e16fa4039c5d465b5490bbdb243ad5cd
@@ -35,7 +35,7 @@ WORKDIR /output/mod_maxminddb-${MOD_MAXMINDDB_VERSION}
 RUN ./configure --with-apxs=/usr/local/apache2/bin/apxs && make && \
     cp src/.libs/mod_maxminddb.so /output/mod_maxminddb.so
 
-FROM ghcr.io/coreruleset/modsecurity-crs:4.30.0-apache-202611190211@sha256:5c91b947fb9fa68e26c54b7542dc9255dce8c2c09218e4766d41126ad694862f
+FROM ghcr.io/coreruleset/modsecurity-crs:4.32.0-apache-202612220412@sha256:99e897a125017937227ff8ecbae4310aa63638a5e2bad36aab060cbb1edb2230
 
 ENV ACCESSLOG=/dev/stdout \
     ERRORLOG='"|/usr/bin/stdbuf -i0 -oL /opt/transform-alert-message.awk"' \

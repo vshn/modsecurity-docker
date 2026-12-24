@@ -86,11 +86,18 @@ if [ -n "$list" ]; then
   echo "MaxMindDBEnv MM_COUNTRY_CODE GEO_DB/country/iso_code" >> "$GEOCONF"
   [ -z "$bang" ] || echo "SetEnvIf Request_URI ^ GEO_BLOCK=1" >> "$GEOCONF"
   echo "SetEnvIf MM_COUNTRY_CODE ^($(printf '%s' "$list" | tr ',' '|'))$ ${bang}GEO_BLOCK" >> "$GEOCONF"
+  # MMDB_DENY_IP: client IPs/CIDRs that are always blocked (deny beats allow beats
+  # country), mirroring MMDB_ALLOW_IP.
+  dips=""
+  for dip in $(printf '%s' "$MMDB_DENY_IP" | tr ',' ' '); do
+    [ -n "$dip" ] && dips="$dips $dip"
+  done
   echo "<Location />" >> "$GEOCONF"
+  [ -n "$dips" ] && echo "<RequireAll>" >> "$GEOCONF"
   echo "<RequireAny>" >> "$GEOCONF"
   echo "Require local" >> "$GEOCONF"
   ips=""
-  for ip in $(printf '%s' "$MMDB_EXCLUDE_IP" | tr ',' ' '); do
+  for ip in $(printf '%s' "$MMDB_ALLOW_IP" | tr ',' ' '); do
     [ -n "$ip" ] && ips="$ips $ip"
   done
   for cidr in $(printf '%s' "$HEALTHZ_CIDRS" | tr ',' ' '); do
@@ -98,12 +105,15 @@ if [ -n "$list" ]; then
   done
   [ -n "$ips" ] && echo "Require ip$ips" >> "$GEOCONF"
   # mod_authz forbids negative requires outside RequireAll (AH01624), so the
-  # single country check sits in its own RequireAll.
+  # single country check sits in its own RequireAll, and the MMDB_DENY_IP
+  # "Require not ip" below wraps the whole RequireAny in an outer RequireAll.
   echo "<RequireAll>" >> "$GEOCONF"
   echo "Require all granted" >> "$GEOCONF"
   echo "Require not env GEO_BLOCK" >> "$GEOCONF"
   echo "</RequireAll>" >> "$GEOCONF"
   echo "</RequireAny>" >> "$GEOCONF"
+  [ -n "$dips" ] && echo "Require not ip$dips" >> "$GEOCONF"
+  [ -n "$dips" ] && echo "</RequireAll>" >> "$GEOCONF"
   echo "</Location>" >> "$GEOCONF"
 fi
 rm -f /usr/local/apache2/logs/httpd.pid

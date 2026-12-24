@@ -1,0 +1,223 @@
+name: modsec-geo-mmdb-test
+
+# Country assertions are driven purely by X-Forwarded-For with IPs pinned inside
+# the committed fixture's ranges (tests/fixtures/country-test.mmdb) — no assertion
+# may key off a docker-assigned container IP (the default bridge would be
+# 172.18.0.0/16 on a GitHub runner, which HEALTHZ_CIDRS geo-exempts). The pinned
+# 10.77.0.0/24 subnet is only for a stable REMOTEIP_INT_PROXY trust range.
+#
+# MOD_QOS_ENABLED is deliberately left unset everywhere: geo blocking is enforced
+# by core mod_authz and must work without mod_qos.
+networks:
+  waf-net:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 10.77.0.0/24
+
+services:
+  backend:
+    image: "docker.io/sharat87/httpbun:latest@sha256:538a126de2cd4235a8f1f87deb0d002791fd2d4f274033c4050961b6153a0a9a"
+    environment:
+      HTTPBUN_BIND: "0.0.0.0:8080"
+    networks:
+      - waf-net
+
+  waf-allow:
+    build:
+      context: ..
+      dockerfile: Containerfile
+    image: modsec-geo-mmdb-test:local
+    environment:
+      BACKEND: "http://backend:8080"
+      # trust XFF from the pinned client subnet; the country comes from the XFF IP
+      REMOTEIP_INT_PROXY: "10.77.0.0/24"
+      MMDB_FILE: "/geoip/country-test.mmdb"
+      MMDB_ALLOW: "CH,DE"
+    volumes:
+      - type: bind
+        source: ./fixtures/country-test.mmdb
+        target: /geoip/country-test.mmdb
+        read_only: true
+    user: "10001:0"
+    group_add:
+      - root
+    tmpfs:
+      - "/usr/local/apache2/logs:mode=770"
+    networks:
+      - waf-net
+    depends_on:
+      backend:
+        condition: service_started
+    healthcheck:
+      # literal IPv4 127.0.0.1, not localhost: geo lookups are IPv4-only; the
+      # loopback probe itself is exempt from geo via "Require local".
+      test: ["CMD", "curl", "-sf", "http://127.0.0.1:8080/anything"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  waf-deny:
+    # same build as waf-allow (compose builds waf-allow and tags it before starting)
+    image: modsec-geo-mmdb-test:local
+    environment:
+      BACKEND: "http://backend:8080"
+      REMOTEIP_INT_PROXY: "10.77.0.0/24"
+      MMDB_FILE: "/geoip/country-test.mmdb"
+      MMDB_DENY: "US"
+    volumes:
+      - type: bind
+        source: ./fixtures/country-test.mmdb
+        target: /geoip/country-test.mmdb
+        read_only: true
+    user: "10001:0"
+    group_add:
+      - root
+    tmpfs:
+      - "/usr/local/apache2/logs:mode=770"
+    networks:
+      - waf-net
+    depends_on:
+      backend:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://127.0.0.1:8080/anything"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  waf-exact:
+    # MMDB_EXCLUDE_IP as a single IP: that XFF passes even though its country is
+    # not in the allow-list (exception beats country)
+    image: modsec-geo-mmdb-test:local
+    environment:
+      BACKEND: "http://backend:8080"
+      REMOTEIP_INT_PROXY: "10.77.0.0/24"
+      MMDB_FILE: "/geoip/country-test.mmdb"
+      MMDB_ALLOW: "CH,DE"
+      MMDB_EXCLUDE_IP: "203.0.113.5"
+    volumes:
+      - type: bind
+        source: ./fixtures/country-test.mmdb
+        target: /geoip/country-test.mmdb
+        read_only: true
+    user: "10001:0"
+    group_add:
+      - root
+    tmpfs:
+      - "/usr/local/apache2/logs:mode=770"
+    networks:
+      - waf-net
+    depends_on:
+      backend:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://127.0.0.1:8080/anything"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  waf-cidr:
+    # MMDB_EXCLUDE_IP as a CIDR: every US-range XFF passes, everything else
+    # still fails the allow-list
+    image: modsec-geo-mmdb-test:local
+    environment:
+      BACKEND: "http://backend:8080"
+      REMOTEIP_INT_PROXY: "10.77.0.0/24"
+      MMDB_FILE: "/geoip/country-test.mmdb"
+      MMDB_ALLOW: "CH,DE"
+      MMDB_EXCLUDE_IP: "203.0.113.0/24"
+    volumes:
+      - type: bind
+        source: ./fixtures/country-test.mmdb
+        target: /geoip/country-test.mmdb
+        read_only: true
+    user: "10001:0"
+    group_add:
+      - root
+    tmpfs:
+      - "/usr/local/apache2/logs:mode=770"
+    networks:
+      - waf-net
+    depends_on:
+      backend:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://127.0.0.1:8080/anything"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  waf-deny-exact:
+    # MMDB_EXCLUDE_IP as a single IP in deny mode: that XFF passes although its
+    # country is on the deny-list (exception beats country, both modes)
+    image: modsec-geo-mmdb-test:local
+    environment:
+      BACKEND: "http://backend:8080"
+      REMOTEIP_INT_PROXY: "10.77.0.0/24"
+      MMDB_FILE: "/geoip/country-test.mmdb"
+      MMDB_DENY: "US"
+      MMDB_EXCLUDE_IP: "203.0.113.5"
+    volumes:
+      - type: bind
+        source: ./fixtures/country-test.mmdb
+        target: /geoip/country-test.mmdb
+        read_only: true
+    user: "10001:0"
+    group_add:
+      - root
+    tmpfs:
+      - "/usr/local/apache2/logs:mode=770"
+    networks:
+      - waf-net
+    depends_on:
+      backend:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://127.0.0.1:8080/anything"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  waf-deny-cidr:
+    # MMDB_EXCLUDE_IP as a CIDR in deny mode: every US-range XFF passes, the
+    # rest of the world is unaffected
+    image: modsec-geo-mmdb-test:local
+    environment:
+      BACKEND: "http://backend:8080"
+      REMOTEIP_INT_PROXY: "10.77.0.0/24"
+      MMDB_FILE: "/geoip/country-test.mmdb"
+      MMDB_DENY: "US"
+      MMDB_EXCLUDE_IP: "203.0.113.0/24"
+    volumes:
+      - type: bind
+        source: ./fixtures/country-test.mmdb
+        target: /geoip/country-test.mmdb
+        read_only: true
+    user: "10001:0"
+    group_add:
+      - root
+    tmpfs:
+      - "/usr/local/apache2/logs:mode=770"
+    networks:
+      - waf-net
+    depends_on:
+      backend:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://127.0.0.1:8080/anything"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  client:
+    image: curlimages/curl:8.14.1
+    entrypoint: ["sleep", "infinity"]
+    networks:
+      - waf-net

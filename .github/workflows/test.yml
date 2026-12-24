@@ -26,3 +26,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Run mod_qos proxy test
         run: bash tests/test_proxy.sh
+
+  geo-test:
+    name: GeoIP country test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Run GeoIP country test
+        run: bash tests/test_geo.sh

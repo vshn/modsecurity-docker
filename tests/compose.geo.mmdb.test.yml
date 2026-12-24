@@ -91,7 +91,7 @@ services:
       start_period: 10s
 
   waf-exact:
-    # MMDB_EXCLUDE_IP as a single IP: that XFF passes even though its country is
+    # MMDB_ALLOW_IP as a single IP: that XFF passes even though its country is
     # not in the allow-list (exception beats country)
     image: modsec-geo-mmdb-test:local
     environment:
@@ -99,7 +99,7 @@ services:
       REMOTEIP_INT_PROXY: "10.77.0.0/24"
       MMDB_FILE: "/geoip/country-test.mmdb"
       MMDB_ALLOW: "CH,DE"
-      MMDB_EXCLUDE_IP: "203.0.113.5"
+      MMDB_ALLOW_IP: "203.0.113.5"
     volumes:
       - type: bind
         source: ./fixtures/country-test.mmdb
@@ -123,7 +123,7 @@ services:
       start_period: 10s
 
   waf-cidr:
-    # MMDB_EXCLUDE_IP as a CIDR: every US-range XFF passes, everything else
+    # MMDB_ALLOW_IP as a CIDR: every US-range XFF passes, everything else
     # still fails the allow-list
     image: modsec-geo-mmdb-test:local
     environment:
@@ -131,7 +131,7 @@ services:
       REMOTEIP_INT_PROXY: "10.77.0.0/24"
       MMDB_FILE: "/geoip/country-test.mmdb"
       MMDB_ALLOW: "CH,DE"
-      MMDB_EXCLUDE_IP: "203.0.113.0/24"
+      MMDB_ALLOW_IP: "203.0.113.0/24"
     volumes:
       - type: bind
         source: ./fixtures/country-test.mmdb
@@ -155,7 +155,7 @@ services:
       start_period: 10s
 
   waf-deny-exact:
-    # MMDB_EXCLUDE_IP as a single IP in deny mode: that XFF passes although its
+    # MMDB_ALLOW_IP as a single IP in deny mode: that XFF passes although its
     # country is on the deny-list (exception beats country, both modes)
     image: modsec-geo-mmdb-test:local
     environment:
@@ -163,7 +163,7 @@ services:
       REMOTEIP_INT_PROXY: "10.77.0.0/24"
       MMDB_FILE: "/geoip/country-test.mmdb"
       MMDB_DENY: "US"
-      MMDB_EXCLUDE_IP: "203.0.113.5"
+      MMDB_ALLOW_IP: "203.0.113.5"
     volumes:
       - type: bind
         source: ./fixtures/country-test.mmdb
@@ -187,7 +187,7 @@ services:
       start_period: 10s
 
   waf-deny-cidr:
-    # MMDB_EXCLUDE_IP as a CIDR in deny mode: every US-range XFF passes, the
+    # MMDB_ALLOW_IP as a CIDR in deny mode: every US-range XFF passes, the
     # rest of the world is unaffected
     image: modsec-geo-mmdb-test:local
     environment:
@@ -195,7 +195,73 @@ services:
       REMOTEIP_INT_PROXY: "10.77.0.0/24"
       MMDB_FILE: "/geoip/country-test.mmdb"
       MMDB_DENY: "US"
-      MMDB_EXCLUDE_IP: "203.0.113.0/24"
+      MMDB_ALLOW_IP: "203.0.113.0/24"
+    volumes:
+      - type: bind
+        source: ./fixtures/country-test.mmdb
+        target: /geoip/country-test.mmdb
+        read_only: true
+    user: "10001:0"
+    group_add:
+      - root
+    tmpfs:
+      - "/usr/local/apache2/logs:mode=770"
+    networks:
+      - waf-net
+    depends_on:
+      backend:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://127.0.0.1:8080/anything"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  waf-dnip-exact:
+    # MMDB_DENY_IP as single IPs: the deny-listed IPs get 403 even though their
+    # country is allowed and one of them is also in MMDB_ALLOW_IP (deny beats
+    # allow beats country); the rest of CH still passes
+    image: modsec-geo-mmdb-test:local
+    environment:
+      BACKEND: "http://backend:8080"
+      REMOTEIP_INT_PROXY: "10.77.0.0/24"
+      MMDB_FILE: "/geoip/country-test.mmdb"
+      MMDB_ALLOW: "CH,DE"
+      MMDB_ALLOW_IP: "10.20.0.7"
+      MMDB_DENY_IP: "10.30.0.5,10.20.0.7"
+    volumes:
+      - type: bind
+        source: ./fixtures/country-test.mmdb
+        target: /geoip/country-test.mmdb
+        read_only: true
+    user: "10001:0"
+    group_add:
+      - root
+    tmpfs:
+      - "/usr/local/apache2/logs:mode=770"
+    networks:
+      - waf-net
+    depends_on:
+      backend:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://127.0.0.1:8080/anything"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  waf-dnip-cidr:
+    # MMDB_DENY_IP as a CIDR in deny mode: every CH-range XFF is blocked even
+    # though its country is not on the deny-list; the rest is unaffected
+    image: modsec-geo-mmdb-test:local
+    environment:
+      BACKEND: "http://backend:8080"
+      REMOTEIP_INT_PROXY: "10.77.0.0/24"
+      MMDB_FILE: "/geoip/country-test.mmdb"
+      MMDB_DENY: "US"
+      MMDB_DENY_IP: "10.20.0.0/24"
     volumes:
       - type: bind
         source: ./fixtures/country-test.mmdb
@@ -221,7 +287,7 @@ services:
   waf-coexist:
     # coexistence guard: MOD_QOS_ENABLED=on AND geo active at the same time — both
     # modules load and geo's country 403 still fires. No QOS throttle envs: the geo
-    # matrix requests must not trip rate-limits (flaky denials). MMDB_EXCLUDE_IP
+    # matrix requests must not trip rate-limits (flaky denials). MMDB_ALLOW_IP
     # stays unset: exceptions are covered by their own services.
     image: modsec-geo-mmdb-test:local
     environment:

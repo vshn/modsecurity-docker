@@ -81,7 +81,8 @@ ENV ACCESSLOG=/dev/stdout \
     MMDB_FILE="" \
     MMDB_ALLOW="" \
     MMDB_DENY="" \
-    MMDB_EXCLUDE_IP="" \
+    MMDB_ALLOW_IP="" \
+    MMDB_DENY_IP="" \
     QOS_DEFAULT_CONF_FILE="conf/extra/mod_qos/qos-rules.conf" \
     QOS_CONF_FILE="conf/extra/mod_qos/qos-rules.conf"
 

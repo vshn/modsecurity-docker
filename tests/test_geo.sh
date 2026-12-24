@@ -61,21 +61,32 @@ printf '%s\n' "${out}" | grep -qF 'ERROR: MMDB_ALLOW and MMDB_DENY are mutually 
   || { echo "FAIL: both-lists run did not report the MMDB_* mutual-exclusion error, got:" >&2; printf '%s\n' "${out}" | tail -5 >&2; exit 1; }
 echo "    both-lists run: rc=${rc}, MMDB_* mutual-exclusion error"
 
-echo "==> MMDB_EXCLUDE_IP beats country in allow mode (MMDB_ALLOW=CH,DE)"
+echo "==> MMDB_ALLOW_IP beats country in allow mode (MMDB_ALLOW=CH,DE)"
 assert_code client http://waf-exact:8080/anything 203.0.113.5 200 "excluded US IP allowed"
 assert_code client http://waf-exact:8080/anything 203.0.113.99 403 "non-excluded US IP still denied"
 
-echo "==> MMDB_EXCLUDE_IP CIDR beats country in allow mode (MMDB_ALLOW=CH,DE)"
+echo "==> MMDB_ALLOW_IP CIDR beats country in allow mode (MMDB_ALLOW=CH,DE)"
 assert_code client http://waf-cidr:8080/anything 203.0.113.99 200 "US IP inside excluded CIDR allowed"
 assert_code client http://waf-cidr:8080/anything 198.51.100.9 403 "IP outside excluded CIDR still denied"
 
-echo "==> MMDB_EXCLUDE_IP beats country in deny mode (MMDB_DENY=US)"
+echo "==> MMDB_ALLOW_IP beats country in deny mode (MMDB_DENY=US)"
 assert_code client http://waf-deny-exact:8080/anything 203.0.113.5 200 "excluded US IP allowed"
 assert_code client http://waf-deny-exact:8080/anything 203.0.113.99 403 "non-excluded US IP still denied"
 
-echo "==> MMDB_EXCLUDE_IP CIDR beats country in deny mode (MMDB_DENY=US)"
+echo "==> MMDB_ALLOW_IP CIDR beats country in deny mode (MMDB_DENY=US)"
 assert_code client http://waf-deny-cidr:8080/anything 203.0.113.99 200 "US IP inside excluded CIDR allowed"
 assert_code client http://waf-deny-cidr:8080/anything 10.20.0.7 200 "non-US IP unaffected by deny-mode exception"
+
+echo "==> MMDB_DENY_IP beats MMDB_ALLOW_IP and country (MMDB_ALLOW=CH,DE)"
+assert_code client http://waf-dnip-exact:8080/anything 10.30.0.5 403 "deny-listed IP blocked despite allowed country"
+assert_code client http://waf-dnip-exact:8080/anything 10.20.0.7 403 "MMDB_DENY_IP beats MMDB_ALLOW_IP"
+assert_code client http://waf-dnip-exact:8080/anything 10.20.0.9 200 "CH control still allowed"
+assert_code client http://waf-dnip-exact:8080/anything 203.0.113.5 403 "country rule intact"
+
+echo "==> MMDB_DENY_IP CIDR beats country in deny mode (MMDB_DENY=US)"
+assert_code client http://waf-dnip-cidr:8080/anything 10.20.0.7 403 "IP inside blocked CIDR denied"
+assert_code client http://waf-dnip-cidr:8080/anything 10.30.0.5 200 "IP outside blocked CIDR unaffected"
+assert_code client http://waf-dnip-cidr:8080/anything 203.0.113.5 403 "country deny intact"
 
 echo "==> negative control: list set but no DB mounted -> startup aborts (rc!=0)"
 rc=0
@@ -93,4 +104,4 @@ printf '%s\n' "${out}" | grep -qF "ERROR: invalid MMDB_ALLOW country list 'CHE'"
   || { echo "FAIL: invalid-list run did not report the MMDB_ALLOW validation error, got:" >&2; printf '%s\n' "${out}" | tail -5 >&2; exit 1; }
 echo "    invalid-list run: rc=${rc}, error names MMDB_ALLOW and the bad list"
 
-echo "PASS: geo allow OR deny (mutually exclusive) enforced via XFF + committed .mmdb without mod_qos; MMDB_EXCLUDE_IP exact+CIDR beat country in both modes; mod_qos + geo coexist (qos_module loaded, country 403 still fires); missing-DB, both-lists-set and invalid-list abort startup"
+echo "PASS: geo allow OR deny (mutually exclusive) enforced via XFF + committed .mmdb without mod_qos; MMDB_ALLOW_IP exact+CIDR beat country in both modes; MMDB_DENY_IP exact+CIDR always block (beats MMDB_ALLOW_IP and country); mod_qos + geo coexist (qos_module loaded, country 403 still fires); missing-DB, both-lists-set and invalid-list abort startup"

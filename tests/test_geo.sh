@@ -23,7 +23,7 @@ assert_code() { # <client> <url> <xff-ip> <expect> <label>
   [ "${code}" = "$4" ] || { echo "FAIL: $5: XFF $3 got ${code}, want $4" >&2; exit 1; }
 }
 
-echo "==> starting stack (geo active, MOD_QOS_ENABLED unset)"
+echo "==> starting stack (geo active; MOD_QOS_ENABLED unset except the waf-coexist service)"
 "${COMPOSE[@]}" up --force-recreate -d --wait --build
 
 echo "==> independence: geo enforced without mod_qos"
@@ -32,6 +32,15 @@ if "${COMPOSE[@]}" exec -T waf-allow httpd -M 2>/dev/null | grep -q qos_module; 
   exit 1
 fi
 echo "    qos_module not loaded; geo enforced by mod_authz alone (healthcheck green via Require local)"
+
+echo "==> coexistence: MOD_QOS_ENABLED=on AND geo active (waf-coexist)"
+if ! "${COMPOSE[@]}" exec -T waf-coexist httpd -M 2>/dev/null | grep -q qos_module; then
+  echo "FAIL: qos_module is NOT loaded on waf-coexist although MOD_QOS_ENABLED=on" >&2
+  exit 1
+fi
+echo "    qos_module loaded on waf-coexist (mirror of the absence check above)"
+assert_code client http://waf-coexist:8080/anything 10.20.0.7 200 "CH allowed with qos on"
+assert_code client http://waf-coexist:8080/anything 203.0.113.5 403 "US still geo-denied with qos on"
 
 echo "==> allow-list (MMDB_ALLOW=CH,DE)"
 assert_code client http://waf-allow:8080/anything 10.20.0.7 200 "CH allowed"
@@ -84,4 +93,4 @@ printf '%s\n' "${out}" | grep -qF "ERROR: invalid MMDB_ALLOW country list 'CHE'"
   || { echo "FAIL: invalid-list run did not report the MMDB_ALLOW validation error, got:" >&2; printf '%s\n' "${out}" | tail -5 >&2; exit 1; }
 echo "    invalid-list run: rc=${rc}, error names MMDB_ALLOW and the bad list"
 
-echo "PASS: geo allow OR deny (mutually exclusive) enforced via XFF + committed .mmdb without mod_qos; MMDB_EXCLUDE_IP exact+CIDR beat country in both modes; missing-DB, both-lists-set and invalid-list abort startup"
+echo "PASS: geo allow OR deny (mutually exclusive) enforced via XFF + committed .mmdb without mod_qos; MMDB_EXCLUDE_IP exact+CIDR beat country in both modes; mod_qos + geo coexist (qos_module loaded, country 403 still fires); missing-DB, both-lists-set and invalid-list abort startup"

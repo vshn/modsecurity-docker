@@ -16,6 +16,25 @@ RUN set -x && \
 WORKDIR /output/mod_qos-${MOD_QOS_VERSION}/apache2
 RUN /usr/local/apache2/bin/apxs -i -c mod_qos.c -lcrypto -lpcre2-8
 
+FROM ghcr.io/coreruleset/modsecurity-crs:4.30.0-apache-202611190211@sha256:5c91b947fb9fa68e26c54b7542dc9255dce8c2c09218e4766d41126ad694862f AS mmdb-builder
+USER root
+ARG MOD_MAXMINDDB_VERSION=1.3.0
+ARG MOD_MAXMINDDB_SHA256=877d3a36fa4bbcf807468c00b8cfedd7e16fa4039c5d465b5490bbdb243ad5cd
+RUN set -x && \
+    mkdir -p /output && \
+    apt-get update && \
+    apt-get install -y --no-install-recommends \
+        build-essential libmaxminddb-dev libapr1-dev libaprutil1-dev ca-certificates && \
+    rm -rf /var/lib/apt/lists/* && \
+    curl --cacert /etc/ssl/certs/ca-certificates.crt -fsSL \
+        -o /output/mod_maxminddb-${MOD_MAXMINDDB_VERSION}.tar.gz \
+        "https://github.com/maxmind/mod_maxminddb/releases/download/${MOD_MAXMINDDB_VERSION}/mod_maxminddb-${MOD_MAXMINDDB_VERSION}.tar.gz" && \
+    echo "${MOD_MAXMINDDB_SHA256}  /output/mod_maxminddb-${MOD_MAXMINDDB_VERSION}.tar.gz" | sha256sum -c - && \
+    tar -xzf /output/mod_maxminddb-${MOD_MAXMINDDB_VERSION}.tar.gz -C /output
+WORKDIR /output/mod_maxminddb-${MOD_MAXMINDDB_VERSION}
+RUN ./configure --with-apxs=/usr/local/apache2/bin/apxs && make && \
+    cp src/.libs/mod_maxminddb.so /output/mod_maxminddb.so
+
 FROM ghcr.io/coreruleset/modsecurity-crs:4.30.0-apache-202611190211@sha256:5c91b947fb9fa68e26c54b7542dc9255dce8c2c09218e4766d41126ad694862f
 
 ENV ACCESSLOG=/dev/stdout \
@@ -59,6 +78,10 @@ ENV ACCESSLOG=/dev/stdout \
     QOS_LIMIT_REQUEST_BODY="" \
     QOS_CLIENT_IP_FROM_HEADER="" \
     QOS_EXCLUDE_IP="" \
+    MMDB_FILE="" \
+    MMDB_ALLOW="" \
+    MMDB_DENY="" \
+    MMDB_EXCLUDE_IP="" \
     QOS_DEFAULT_CONF_FILE="conf/extra/mod_qos/qos-rules.conf" \
     QOS_CONF_FILE="conf/extra/mod_qos/qos-rules.conf"
 
@@ -70,7 +93,8 @@ RUN set -x && \
 	apt-get install -y --no-install-recommends \
 		clamdscan \
 		coreutils \
-		gawk && \
+		gawk \
+		libmaxminddb0 && \
     rm -rf /var/lib/apt/lists/* && \
 	apt-get clean && \
     # Restore AWK symlink - our transform-alert-message script assumes GNU awk,\
@@ -81,6 +105,7 @@ RUN set -x && \
     sed -i '/Include .*httpd-ssl.conf/d' /usr/local/apache2/conf/httpd.conf && \
     sed -i '/^\/usr\/local\/bin\/generate-certificate/d' /docker-entrypoint.sh && \
 	sed -i '/# Virtual hosts/i\IncludeOptional /usr/local/apache2/conf/extra/mod_qos/qos-active.conf' /usr/local/apache2/conf/httpd.conf && \
+	sed -i '/# Virtual hosts/i\IncludeOptional /usr/local/apache2/conf/extra/geo/geo-active.conf' /usr/local/apache2/conf/httpd.conf && \
 	#Make sure the ProxyPass setting for error-pages is included prior to the ones in vhost settings \
 	sed -i '/httpd-modsecurity.conf/d' /usr/local/apache2/conf/httpd.conf && \
 	sed -i '/# Virtual hosts/i\Include conf/extra/httpd-modsecurity.conf' /usr/local/apache2/conf/httpd.conf && \
@@ -100,6 +125,9 @@ RUN chgrp -R 0 /usr/local/apache2/logs && \
 RUN mkdir -p /usr/local/apache2/conf/extra/mod_qos/ && \
     chgrp 0 /usr/local/apache2/conf/extra/mod_qos/ && \
     chmod g+rwX /usr/local/apache2/conf/extra/mod_qos/
+RUN mkdir -p /usr/local/apache2/conf/extra/geo/ && \
+    chgrp 0 /usr/local/apache2/conf/extra/geo/ && \
+    chmod g+rwX /usr/local/apache2/conf/extra/geo/
 
 # Customized configuration files
 COPY opt/* /opt/
@@ -108,6 +136,7 @@ COPY apache-config/* /usr/local/apache2/conf/extra/
 COPY modsecurity.d/setup.conf /etc/modsecurity.d/setup.conf
 
 COPY --from=qos-builder /usr/local/apache2/modules/mod_qos.so /usr/local/apache2/modules/mod_qos.so
+COPY --from=mmdb-builder /output/mod_maxminddb.so /usr/local/apache2/modules/mod_maxminddb.so
 COPY httpd-foreground /usr/local/bin/httpd-foreground
 
 # Custom ModSecurity rules

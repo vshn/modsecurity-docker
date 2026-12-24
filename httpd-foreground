@@ -1,6 +1,8 @@
 #!/bin/sh
 CONF=/usr/local/apache2/conf/extra/mod_qos/qos-active.conf
 : > "$CONF"
+GEOCONF=/usr/local/apache2/conf/extra/geo/geo-active.conf
+: > "$GEOCONF"
 if [ "$MOD_QOS_ENABLED" = "on" ]; then
   echo "LoadModule qos_module modules/mod_qos.so" >> "$CONF"
   [ -n "$QOS_CLIENT_IP_FROM_HEADER" ] && echo "QS_ClientIpFromHeader $QOS_CLIENT_IP_FROM_HEADER" >> "$CONF"
@@ -47,6 +49,62 @@ if [ "$MOD_QOS_ENABLED" = "on" ]; then
     pattern=$(printf '%s' "${prefix}." | sed 's/\./\\./g')
     echo "SetEnvIf ${hdr} ^${pattern} !QS_Limit" >> "$CONF"
   done
+fi
+# GeoIP country blocking via mod_maxminddb (native .mmdb; allow-list or block-list,
+# mutually exclusive). Independent of mod_qos: active whenever MMDB_ALLOW/MMDB_DENY is
+# set, with or without MOD_QOS_ENABLED. Enforcement is core mod_authz ("Require not
+# env"), not QS_DenyEvent. Hook order: mod_maxminddb (post_read_request) ->
+# mod_setenvif -> authorization, so SetEnvIf can act on MM_COUNTRY_CODE and mod_authz
+# on the result.
+allow=$(printf '%s' "$MMDB_ALLOW" | tr '[:lower:]' '[:upper:]')
+deny=$(printf '%s' "$MMDB_DENY" | tr '[:lower:]' '[:upper:]')
+if [ -n "$allow" ] && [ -n "$deny" ]; then
+  echo "ERROR: MMDB_ALLOW and MMDB_DENY are mutually exclusive — configure one (or neither)" >&2
+  exit 1
+fi
+# Pick the one active mode: allow defaults GEO_BLOCK to 1 and negates it for allowed
+# countries, deny sets it for blocked countries. Any misconfiguration is fatal —
+# geo never runs half-configured.
+list="" var="" bang=""
+if [ -n "$allow" ]; then
+  list=$allow var=MMDB_ALLOW bang='!'
+elif [ -n "$deny" ]; then
+  list=$deny var=MMDB_DENY
+fi
+if [ -n "$list" ]; then
+  printf '%s' "$list" | grep -Eq '^[A-Z0-9]{2}(,[A-Z0-9]{2})*$' || {
+    echo "ERROR: invalid $var country list '$list' (expected comma-separated 2-char codes)" >&2
+    exit 1
+  }
+  if [ -z "$MMDB_FILE" ]; then
+    echo "ERROR: MMDB_ALLOW/MMDB_DENY set but MMDB_FILE is empty; a strict allow-list would deny all traffic. Set MMDB_FILE to the MaxMind DB (.mmdb) file." >&2
+    exit 1
+  fi
+  echo "LoadModule maxminddb_module modules/mod_maxminddb.so" >> "$GEOCONF"
+  echo "MaxMindDBEnable On" >> "$GEOCONF"
+  echo "MaxMindDBFile GEO_DB $MMDB_FILE" >> "$GEOCONF"
+  echo "MaxMindDBEnv MM_COUNTRY_CODE GEO_DB/country/iso_code" >> "$GEOCONF"
+  [ -z "$bang" ] || echo "SetEnvIf Request_URI ^ GEO_BLOCK=1" >> "$GEOCONF"
+  echo "SetEnvIf MM_COUNTRY_CODE ^($(printf '%s' "$list" | tr ',' '|'))$ ${bang}GEO_BLOCK" >> "$GEOCONF"
+  echo "<Location />" >> "$GEOCONF"
+  echo "<RequireAny>" >> "$GEOCONF"
+  echo "Require local" >> "$GEOCONF"
+  ips=""
+  for ip in $(printf '%s' "$MMDB_EXCLUDE_IP" | tr ',' ' '); do
+    [ -n "$ip" ] && ips="$ips $ip"
+  done
+  for cidr in $(printf '%s' "$HEALTHZ_CIDRS" | tr ',' ' '); do
+    [ -n "$cidr" ] && ips="$ips $cidr"
+  done
+  [ -n "$ips" ] && echo "Require ip$ips" >> "$GEOCONF"
+  # mod_authz forbids negative requires outside RequireAll (AH01624), so the
+  # single country check sits in its own RequireAll.
+  echo "<RequireAll>" >> "$GEOCONF"
+  echo "Require all granted" >> "$GEOCONF"
+  echo "Require not env GEO_BLOCK" >> "$GEOCONF"
+  echo "</RequireAll>" >> "$GEOCONF"
+  echo "</RequireAny>" >> "$GEOCONF"
+  echo "</Location>" >> "$GEOCONF"
 fi
 rm -f /usr/local/apache2/logs/httpd.pid
 exec httpd -DFOREGROUND "$@"
